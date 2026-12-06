@@ -108,6 +108,10 @@ box-shadow:0 0 0 6px var(–soil),0 0 0 10px rgba(0,0,0,.25)}
 .flash.on{display:flex}
 .flash .fk{font-size:200px;font-weight:300;line-height:1;font-family:“Hiragino Sans”,“Hiragino Kaku Gothic ProN”,“Yu Gothic”,“Noto Sans JP”,sans-serif}
 .flash .fc{font-size:20px;font-weight:700;margin-top:6px}
+.hintbox{position:absolute;top:6px;right:6px;width:66px;height:66px;background:rgba(246,235,203,.93);color:#3a2a10;display:none;flex-direction:column;align-items:center;justify-content:center;z-index:2;pointer-events:none;box-shadow:0 0 0 3px var(–gold);font-family:“Hiragino Sans”,“Hiragino Kaku Gothic ProN”,“Yu Gothic”,“Noto Sans JP”,sans-serif}
+.hintbox b{font-size:46px;font-weight:300;line-height:1}
+.hintbox small{font-size:11px;font-weight:700}
+.hintbox.on{display:flex;animation:pop .5s}
 .row{display:grid;grid-template-columns:1fr 1.4fr;gap:12px;padding:14px 16px}
 
 /* result & modal */
@@ -190,6 +194,7 @@ html.lock,html.lock body{overflow:hidden;height:100%;position:fixed;width:100%}
   <p class="msg" id="digMsg"></p>
   <div class="pit">
     <canvas id="rock"></canvas><canvas id="sand"></canvas>
+    <div class="hintbox" id="hintBox"></div>
     <div class="flash" id="flash"><div class="fk" id="flashK"></div><div class="fc" id="flashC"></div></div>
   </div>
   <div class="row" id="digBtns">
@@ -238,7 +243,7 @@ html.lock,html.lock body{overflow:hidden;height:100%;position:fixed;width:100%}
 <button class="pbtn" onclick="manualAdd()">追加する</button>
 
 <h3>登録中の漢字</h3>
-<p class="hint">6ポイントでたまごがかえります（選ぶゲームで1回目に正解＝1点、なぞり＝1点、見ないで書く＝2点）。2点ごとにヒビが1本入ります。3点以上で「見ないで書く」モードになります。</p>
+<p class="hint">6ポイントでたまごがかえります（選ぶゲームで1回目に正解＝1点、なぞり＝1点、見ないで書く＝2点、5秒後に出るヒントを見たら1点）。2点ごとにヒビが1本入ります。3点以上で「見ないで書く」モードになります。</p>
 <div class="list" id="plist"></div>
 
 <h3>バックアップ</h3>
@@ -370,7 +375,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add
 
 /* ---------- common ---------- */
 function show(id) { $$('.screen').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); document.documentElement.classList.toggle('lock', id === 'dig'); }
-function goHome() { speechSynthesis.cancel && speechSynthesis.cancel(); renderHome(); show('home'); }
+function goHome() { if (wg) { clearTimeout(wg.ht); } hideHint(); speechSynthesis.cancel && speechSynthesis.cancel(); renderHome(); show('home'); }
 const stage = it => Math.min(3, Math.floor(it.pts / 2));
 const EGGCR = [
   '<path d="M12 28 L20 34 L15 42 L22 47"/>',
@@ -506,7 +511,7 @@ function startDig() {
 }
 function digQ() {
   const it = wg.qs[wg.i];
-  wg.fails = 0; wg.busy = false;
+  wg.fails = 0; wg.busy = false; wg.usedHint = false; clearTimeout(wg.ht); hideHint();
   wg.mode = it.pts >= 3 ? 'memory' : 'trace';
   $('#digProg').textContent = `${wg.i + 1} / ${wg.qs.length}`;
   $('#digQ').innerHTML = qHTML(it);
@@ -515,6 +520,17 @@ function digQ() {
     setupPit(it);
     if (wg.mode === 'memory') flashKanji(it); else { $('#digMsg').textContent = 'ゆびで なぞって かせきを ほりだそう'; speak(it.w); }
   });
+}
+function hideHint() { $('#hintBox').classList.remove('on'); }
+function startHintTimer() {
+  clearTimeout(wg.ht); hideHint();
+  if (wg.mode !== 'memory') return;
+  wg.ht = setTimeout(() => {
+    $('#hintBox').innerHTML = `<small>ヒント</small><b>${esc(dig.it.k)}</b>`;
+    $('#hintBox').classList.add('on');
+    wg.usedHint = true;
+    $('#digMsg').textContent = 'みぎうえの ヒントを みてね';
+  }, 5000);
 }
 function flashKanji(it) {
   wg.busy = true;
@@ -525,7 +541,7 @@ function flashKanji(it) {
   let n = 3;
   const tick = () => {
     $('#flashC').textContent = n > 0 ? `${n}` : '';
-    if (n === 0) { $('#flash').classList.remove('on'); wg.busy = false; $('#digMsg').textContent = 'みないで かいて ほりだそう'; return; }
+    if (n === 0) { $('#flash').classList.remove('on'); wg.busy = false; $('#digMsg').textContent = 'みないで かいて ほりだそう'; startHintTimer(); return; }
     n--; setTimeout(tick, 1000);
   };
   tick();
@@ -640,7 +656,8 @@ function checkDig() {
   if (ok) {
     sand.style.opacity = 0;
     chime();
-    addPts(it, mem ? 2 : 1);
+    clearTimeout(wg.ht); hideHint();
+    addPts(it, mem && !wg.usedHint ? 2 : 1);
     state.gems++; wg.gems = (wg.gems || 0) + 1; $('#digGems').textContent = wg.gems; updateQE(it);
     wg.touched.add(it.id);
     $('#digMsg').textContent = (mem ? 'すごい！ みないで ほりだせた！ ' : 'かせき はっけん！ ') + eggMsg(it);
@@ -655,6 +672,7 @@ function checkDig() {
     setTimeout(() => {
       if (mem && wg.fails >= 2) wg.mode = 'trace';
       fillSand(); sand.style.opacity = 1; wg.busy = false;
+      if (wg.mode === 'memory') startHintTimer(); else { clearTimeout(wg.ht); hideHint(); }
       $('#digMsg').textContent = wg.mode === 'trace' ? 'こんどは なぞって みよう' : 'もういちど かいてみよう';
     }, 1800);
   }
