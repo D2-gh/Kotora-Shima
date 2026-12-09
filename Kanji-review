@@ -169,10 +169,11 @@ html.lock,html.lock body{overflow:hidden;height:100%;position:fixed;width:100%}
   <div class="grass"></div>
   <div class="soil"><div class="eggs" id="eggs"></div></div>
   <div class="menu">
+    <p class="note" id="todayTheme" style="font-size:18px;font-weight:700;color:#fff"></p>
     <p class="note">ほうせきや かせきを みつけると たまごに ヒビが はいるよ。6かい で うまれる！</p>
     <button class="blk gold" onclick="startCave()">⛏ どうくつで ほうせきを ほる</button>
     <button class="blk blue" onclick="startDig()">🦴 かせきを ほりだす</button>
-    <button class="blk stone" onclick="openZukan()">📖 きょうりゅう ずかん</button>
+    <button class="blk stone" onclick="openZukan()">📖 なかま ずかん</button>
     <button class="parent-link" onclick="openGate()">おとなの へや</button>
   </div>
 </section>
@@ -293,6 +294,10 @@ const BUILTIN = [
   ['生','せい','せんせい','先生','せんせいと あそぶ'],
   ['青','あお','あおい','青い','あおい そら'],
   ['小','ちい','ちいさい','小さい','ちいさい いし'],
+  ['五','ご','ごじ','五じ','あさの ごじ'],
+  ['空','そら','そら','空','そらを みる'],
+  ['山','やま','やま','山','やまに のぼる'],
+  ['雨','あめ','あめ','雨','あめが ふる'],
 ];
 
 /* ---------- storage ---------- */
@@ -300,7 +305,7 @@ function mergeBuiltin(saved) {
   const out = BUILTIN.map(a => {
     const old = saved.find(i => i.k === a[0]);
     const base = mk(...a);
-    return old ? {...base, pts: old.pts || 0, hatched: !!old.hatched, hue: old.hue ?? base.hue, dino: old.dino || base.dino, id: old.id || base.id, added: old.added || base.added} : base;
+    return old ? {...base, pts: old.pts || 0, hatched: !!old.hatched, hue: old.hue ?? base.hue, dino: old.dino || base.dino, cat: old.cat, suf: old.suf, id: old.id || base.id, added: old.added || base.added} : base;
   });
   saved.forEach(i => { if (!out.some(o => o.k === i.k)) out.push(i); });
   return out;
@@ -385,8 +390,27 @@ const EGGCR = [
 function eggHTML(it) {
   return `<span class="egg" style="--sp:hsl(${it.hue},55%,66%)"><svg viewBox="0 0 58 72">${EGGCR.slice(0, stage(it)).join('')}</svg></span>`;
 }
-function dinoHTML(it) { return `<span class="dino" style="filter:hue-rotate(${it.hue}deg)">${it.dino}</span>`; }
-const dinoName = it => kata(it.w) + 'ザウルス';
+// 日によって たまごから うまれるものが かわる
+const THEMES = [
+  {key: 'dino', label: '🦖 きょうりゅうの ひ', verb: 'うまれた', items: [['🦖', 'ザウルス'], ['🦕', 'ザウルス']]},
+  {key: 'animal', label: '🐶 どうぶつの ひ', verb: 'うまれた', items: [['🐶', 'ワン'], ['🐱', 'ニャン'], ['🐰', 'ピョン'], ['🐼', 'パンダ'], ['🦊', 'コン'], ['🐸', 'ケロ'], ['🐧', 'ペン'], ['🦁', 'ライオン']]},
+  {key: 'treasure', label: '💎 たからものの ひ', verb: 'でてきた', items: [['👑', 'のかんむり'], ['💎', 'ダイヤ'], ['🏆', 'トロフィー'], ['🔮', 'のすいしょう'], ['🗝️', 'のかぎ'], ['💰', 'のきんか']]},
+  {key: 'toy', label: '🤖 おもちゃの ひ', verb: 'でてきた', items: [['🤖', 'ロボ'], ['🚂', 'ごう'], ['🧸', 'ベア'], ['🚀', 'ロケット'], ['🎲', 'サイコロ'], ['🪀', 'ヨーヨー']]},
+];
+function todayTheme() {
+  const d = new Date(), day = Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 864e5);
+  return THEMES[day % THEMES.length];
+}
+const themeOf = it => THEMES.find(t => t.key === (it.cat || 'dino')) || THEMES[0];
+function assignBorn(it) {
+  const th = todayTheme(), pick = th.items[Math.floor(Math.random() * th.items.length)];
+  it.cat = th.key; it.dino = pick[0]; it.suf = pick[1];
+}
+function dinoHTML(it) {
+  const f = (it.cat || 'dino') === 'dino' ? `filter:hue-rotate(${it.hue}deg)` : '';
+  return `<span class="dino" style="${f}">${it.dino}</span>`;
+}
+const dinoName = it => kata(it.w) + (it.suf || 'ザウルス');
 function eggBtn(it) {
   return `<button class="egg-wrap" onclick="openCard('${it.id}')">${it.hatched ? dinoHTML(it) : eggHTML(it)}<span class="ek">${esc(it.k)}</span></button>`;
 }
@@ -413,7 +437,7 @@ function pickItems(n) {
 }
 function addPts(it, n) {
   it.pts += n;
-  if (it.pts >= HATCH && !it.hatched) { it.hatched = true; hatchQueue.push(it); }
+  if (it.pts >= HATCH && !it.hatched) { it.hatched = true; assignBorn(it); hatchQueue.push(it); }
   save();
 }
 let hatchQueue = [];
@@ -425,6 +449,7 @@ function renderHome() {
     ? state.items.map(eggBtn).join('')
     : '<p class="empty">まだ たまごが ないよ<br>おとなの へやで テストを よみこもう</p>';
   $('#gemCount').textContent = state.gems;
+  $('#todayTheme').textContent = 'きょうは ' + todayTheme().label + '！ なにが でるかな？';
 }
 function openCard(id) {
   const it = state.items.find(i => i.id === id); if (!it) return;
@@ -689,12 +714,12 @@ function nextHatch() {
   const it = hatchQueue.shift(); if (!it) return;
   for (let i = 0; i < 3; i++) setTimeout(() => beep(300 + i * 200, .1, 'triangle', .08), i * 150);
   $('#mbox').innerHTML = `<div class="hatch">${dinoHTML(it)}</div>
-    <div class="mw">${esc(dinoName(it))}が うまれた！</div>
+    <div class="mw">${esc(dinoName(it))}が ${themeOf(it).verb}！</div>
     <div class="bigk" style="font-size:80px">${esc(it.k)}</div>
     <div class="ms">${esc(it.wk)}</div>
     <button class="blk gold small" onclick="closeModal()">やったー！</button>`;
   $('#modal').classList.add('on');
-  speak(dinoName(it) + 'が うまれた');
+  speak(dinoName(it) + 'が ' + themeOf(it).verb);
   closeModal.next = () => { renderResultEggs(); nextHatch(); };
 }
 function renderResultEggs() {
